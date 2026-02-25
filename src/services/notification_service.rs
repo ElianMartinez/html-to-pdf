@@ -393,6 +393,10 @@ impl NotificationService {
                     "content": message
                 });
 
+                println!("PAYLOAD STRUCT: {:#?}", payload);
+                let json_debug = serde_json::to_string(&payload)?;
+                println!("JSON ENVIADO: {}", json_debug);
+
                 let r = self
                     .http_client
                     .post(&send_url)
