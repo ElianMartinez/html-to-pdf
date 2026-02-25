@@ -392,6 +392,7 @@ impl NotificationService {
                     "contentType": "string",
                     "content": message
                 });
+                
 
                 println!("PAYLOAD STRUCT: {:#?}", payload);
                 let json_debug = serde_json::to_string(&payload)?;
