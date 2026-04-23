@@ -380,17 +380,19 @@ impl NotificationService {
                 "(send_via_whatsapp) Enviando texto a {} destinatarios...",
                 recipients.len()
             );
+            // Convertir \n literales (backslash+n) a saltos de línea reales
+            let message_processed = message.replace("\\n", "\n").replace("\\t", "\t");
             for chat_id in recipients {
                 log::info!(
                     "(send_via_whatsapp) -> chat_id='{}', body='{}'",
                     chat_id,
-                    message
+                    message_processed
                 );
                 let send_url = format!("{}/client/sendMessage/{}", base_url, session_id);
                 let payload = serde_json::json!({
                     "chatId": chat_id,
                     "contentType": "string",
-                    "content": message
+                    "content": message_processed
                 });
 
                 let r = self
