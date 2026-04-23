@@ -1,0 +1,190 @@
+{
+  "providers": {
+    "whapi": {
+      "name": "Whapi",
+      "description": "WhatsApp API usando protocolo Whapi",
+      "auth": {
+        "type": "url_param",
+        "param_name": "session_id"
+      },
+      "endpoints": {
+        "check_status": {
+          "method": "GET",
+          "path": "/session/status/{auth}",
+          "response": {
+            "success_field": "state",
+            "success_value": "CONNECTED"
+          }
+        },
+        "send_text": {
+          "method": "POST",
+          "path": "/client/sendMessage/{auth}",
+          "body": {
+            "chatId": "{recipient}",
+            "contentType": "string",
+            "content": "{message}"
+          }
+        },
+        "send_media": {
+          "method": "POST",
+          "path": "/client/sendMessage/{auth}",
+          "body": {
+            "chatId": "{recipient}",
+            "contentType": "MessageMedia",
+            "content": {
+              "mimetype": "{mime_type}",
+              "data": "{base64_data}",
+              "filename": "{filename}"
+            }
+          }
+        }
+      }
+    },
+    "evolution": {
+      "name": "Evolution API",
+      "description": "Evolution API v2 - Open source WhatsApp API",
+      "auth": {
+        "type": "header",
+        "header_name": "apikey"
+      },
+      "instance_in_path": true,
+      "endpoints": {
+        "check_status": {
+          "method": "GET",
+          "path": "/instance/connectionState/{instance}",
+          "response": {
+            "success_field": "state",
+            "success_value": "open"
+          }
+        },
+        "send_text": {
+          "method": "POST",
+          "path": "/message/sendText/{instance}",
+          "body": {
+            "number": "{recipient}",
+            "text": "{message}"
+          }
+        },
+        "send_media": {
+          "method": "POST",
+          "path": "/message/sendMedia/{instance}",
+          "body": {
+            "number": "{recipient}",
+            "mediatype": "{media_type}",
+            "mimetype": "{mime_type}",
+            "media": "{base64_data}",
+            "fileName": "{filename}",
+            "caption": "{message}"
+          }
+        }
+      }
+    },
+    "easypres": {
+      "name": "EasyPres WhatsApp API",
+      "description": "API de whatsappapi.easypres.net",
+      "auth": {
+        "type": "header",
+        "header_name": "Authorization"
+      },
+      "endpoints": {
+        "check_status": {
+          "method": "GET",
+          "path": "/api/client/status/{token}",
+          "response": {
+            "success_field": "isAuthenticated",
+            "success_value": "true"
+          }
+        },
+        "send_text": {
+          "method": "POST",
+          "path": "/api/message/",
+          "body": {
+            "message": "{message}",
+            "number": "{recipient}",
+            "token": "{token}",
+            "priority": 1,
+            "tipo": "mensaje",
+            "marketing_id": 0
+          }
+        },
+        "send_media": {
+          "method": "POST",
+          "path": "/api/message/",
+          "body": {
+            "message": "{message}",
+            "number": "{recipient}",
+            "token": "{token}",
+            "priority": 1,
+            "tipo": "imagen",
+            "titulo": "{filename}",
+            "image": "{media_url_or_base64}",
+            "marketing_id": 0
+          }
+        },
+        "send_document": {
+          "method": "POST",
+          "path": "/api/message/",
+          "body": {
+            "message": "{message}",
+            "number": "{recipient}",
+            "token": "{token}",
+            "priority": 1,
+            "tipo": "archivo",
+            "titulo": "{filename}",
+            "image": "{media_url_or_base64}",
+            "marketing_id": 0
+          }
+        },
+        "send_multiple": {
+          "method": "POST",
+          "path": "/api/message/multiple/",
+          "is_batch": true,
+          "body_item": {
+            "message": "{message}",
+            "number": "{recipient}",
+            "token": "{token}",
+            "priority": 1,
+            "tipo": "mensaje",
+            "marketing_id": 0
+          }
+        }
+      }
+    },
+    "internal": {
+      "name": "Internal WhatsApp API",
+      "description": "API interna de WhatsApp (servidor local go/gin)",
+      "auth": {
+        "type": "header",
+        "header_name": "Authorization"
+      },
+      "endpoints": {
+        "check_status": {
+          "method": "GET",
+          "path": "/api/client/status/{token}",
+          "response": {
+            "success_field": "isAuthenticated",
+            "success_value": "true"
+          }
+        },
+        "send_text": {
+          "method": "POST",
+          "path": "/api/message/send",
+          "body": {
+            "token": "{token}",
+            "message": "{message}",
+            "number_to_send": "{recipient}"
+          }
+        },
+        "send_media": {
+          "method": "POST",
+          "path": "/api/message/send",
+          "body": {
+            "token": "{token}",
+            "message": "{message}",
+            "number_to_send": "{recipient}"
+          }
+        }
+      }
+    }
+  }
+}

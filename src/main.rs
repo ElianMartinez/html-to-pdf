@@ -12,6 +12,7 @@ use crate::logger::init_logger;
 use crate::services::email_service::EmailService;
 use crate::services::operation_service::OperationService;
 use crate::services::pdf_service::PdfService;
+use crate::services::whatsapp_provider_service::WhatsAppProviderService;
 
 mod app;
 mod config;
@@ -141,6 +142,14 @@ async fn main() -> std::io::Result<()> {
     // NUEVO: channel service
     let channel_service = NotificationChannelService::new(db_pool.clone());
 
+    // WhatsApp Provider Service
+    let whatsapp_provider = WhatsAppProviderService::new()
+        .expect("Error inicializando WhatsAppProviderService");
+    log::info!(
+        "WhatsApp Provider inicializado: {}",
+        whatsapp_provider.get_active_provider_name()
+    );
+
     // NotificationService
     let notification_service = NotificationService::new(
         db_pool.clone(),
@@ -148,6 +157,7 @@ async fn main() -> std::io::Result<()> {
         pdf_service.clone(),
         operation_service.clone(),
         channel_service.clone(),
+        whatsapp_provider,
     );
 
     // Levantar servidor

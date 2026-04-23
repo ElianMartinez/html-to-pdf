@@ -1,16 +1,15 @@
 use anyhow::{anyhow, Context, Result};
-use reqwest::Client;
 use sqlx::{Pool, Sqlite};
-use std::env;
 
 use crate::{
     models::{
         email_model::EmailAttachment, notification_model::NotificationRequest,
-        pdf_model::PdfRequest,
+        pdf_model::PdfRequest, whatsapp_provider_model::SendMessageData,
     },
     services::{
         email_service::EmailService, notification_channel_service::NotificationChannelService,
         operation_service::OperationService, pdf_service::PdfService,
+        whatsapp_provider_service::WhatsAppProviderService,
     },
 };
 
@@ -21,7 +20,7 @@ pub struct NotificationService {
     pdf_service: PdfService,
     operation_service: OperationService,
     channel_service: NotificationChannelService,
-    http_client: Client,
+    whatsapp_provider: WhatsAppProviderService,
 }
 
 impl NotificationService {
@@ -31,6 +30,7 @@ impl NotificationService {
         pdf_service: PdfService,
         operation_service: OperationService,
         channel_service: NotificationChannelService,
+        whatsapp_provider: WhatsAppProviderService,
     ) -> Self {
         Self {
             db_pool,
@@ -38,7 +38,7 @@ impl NotificationService {
             pdf_service,
             operation_service,
             channel_service,
-            http_client: Client::new(),
+            whatsapp_provider,
         }
     }
 
@@ -309,21 +309,10 @@ impl NotificationService {
         attachments: &[EmailAttachment],
     ) -> Result<()> {
         log::info!(
-            "(send_via_whatsapp) Iniciando envío por WhatsApp para op_id={}. Adjuntos={}",
+            "(send_via_whatsapp) Iniciando envío por WhatsApp para op_id={}. Adjuntos={}, Provider={}",
             op_id,
-            attachments.len()
-        );
-
-        // Variables de entorno
-        let base_url =
-            env::var("WHATSAPP_API_URL").map_err(|_| anyhow!("No se definió WHATSAPP_API_URL"))?;
-        let session_id = env::var("WHATSAPP_API_SESSION_ID")
-            .map_err(|_| anyhow!("No se definió WHATSAPP_API_SESSION_ID"))?;
-
-        log::info!(
-            "(send_via_whatsapp) base_url={}, session_id={}",
-            base_url,
-            session_id
+            attachments.len(),
+            self.whatsapp_provider.get_active_provider_name()
         );
 
         // Extraer recipients de la config
@@ -335,91 +324,40 @@ impl NotificationService {
         let message = wa_config.message.clone().unwrap_or_default();
         log::info!("(send_via_whatsapp) recipients={:?}", recipients);
 
-        // 1) Revisar si la sesión está conectada
-        let status_url = format!("{}/session/status/{}", base_url, session_id);
-        log::info!(
-            "(send_via_whatsapp) Consultando status en URL={}",
-            status_url
-        );
-        let resp = self
-            .http_client
-            .get(&status_url)
-            .send()
+        // 1) Verificar conexión usando el provider
+        let is_connected = self
+            .whatsapp_provider
+            .check_status()
             .await
-            .context("Fallo al hacer GET session/status")?;
+            .context("Error verificando estado de WhatsApp")?;
 
-        log::info!(
-            "(send_via_whatsapp) Status code de la respuesta={}",
-            resp.status()
-        );
-        if !resp.status().is_success() {
-            let body_txt = resp.text().await.unwrap_or_default();
-            log::error!(
-                "(send_via_whatsapp) La respuesta NO es exitosa. body_txt='{}'",
-                body_txt
-            );
-            return Err(anyhow!("Error consultando sesión: {}", body_txt));
-        }
-        let json_val = resp.json::<serde_json::Value>().await?;
-        log::info!("(send_via_whatsapp) Respuesta JSON status={:?}", json_val);
-
-        let connected = json_val
-            .get("state")
-            .and_then(|v| v.as_str())
-            .map(|s| s == "CONNECTED")
-            .unwrap_or(false);
-
-        if !connected {
-            log::error!("(send_via_whatsapp) Sesión WhatsApp no está CONNECTED.");
-            return Err(anyhow!("Sesión WhatsApp no está CONNECTED"));
+        if !is_connected {
+            log::error!("(send_via_whatsapp) Sesión WhatsApp no está conectada.");
+            return Err(anyhow!("Sesión WhatsApp no está conectada"));
         }
 
-        // 2) Enviar mensaje de texto
-        if message.len() > 0 {
+        log::info!("(send_via_whatsapp) Sesión WhatsApp conectada correctamente.");
+
+        // 2) Enviar mensaje de texto a cada destinatario
+        if !message.is_empty() {
             log::info!(
                 "(send_via_whatsapp) Enviando texto a {} destinatarios...",
                 recipients.len()
             );
-            // Convertir \n literales (backslash+n) a saltos de línea reales
-            let message_processed = message.replace("\\n", "\n").replace("\\t", "\t");
-            for chat_id in recipients {
+            for recipient in recipients {
                 log::info!(
-                    "(send_via_whatsapp) -> chat_id='{}', body='{}'",
-                    chat_id,
-                    message_processed
+                    "(send_via_whatsapp) -> recipient='{}', mensaje='{}'",
+                    recipient,
+                    message
                 );
-                let send_url = format!("{}/client/sendMessage/{}", base_url, session_id);
-                let payload = serde_json::json!({
-                    "chatId": chat_id,
-                    "contentType": "string",
-                    "content": message_processed
-                });
-
-                let r = self
-                    .http_client
-                    .post(&send_url)
-                    .json(&payload)
-                    .send()
+                let data = SendMessageData::text(recipient.clone(), message.clone());
+                self.whatsapp_provider
+                    .send_text(data)
                     .await
-                    .context("(send_via_whatsapp) Fallo al POST para texto")?;
-
-                log::info!(
-                    "(send_via_whatsapp) -> Envío texto a '{}': status={}",
-                    chat_id,
-                    r.status()
-                );
-                if !r.status().is_success() {
-                    let e = r.text().await.unwrap_or_default();
-                    log::error!(
-                        "(send_via_whatsapp) -> Fallo al enviar texto a '{}': {}",
-                        chat_id,
-                        e
-                    );
-                    return Err(anyhow!("Fallo al enviar texto WhatsApp: {}", e));
-                }
+                    .context(format!("Fallo al enviar texto a {}", recipient))?;
             }
         } else {
-            log::info!("(send_via_whatsapp) No hay body_txt, no se envía mensaje de texto.");
+            log::info!("(send_via_whatsapp) No hay mensaje de texto, saltando...");
         }
 
         // 3) Enviar adjuntos
@@ -428,8 +366,6 @@ impl NotificationService {
                 "(send_via_whatsapp) Enviando {} adjuntos...",
                 attachments.len()
             );
-        } else {
-            log::info!("(send_via_whatsapp) Sin adjuntos, nada que enviar.");
         }
 
         for attach in attachments {
@@ -440,41 +376,34 @@ impl NotificationService {
                 attach.content_type,
                 attach.data.len()
             );
-            for chat_id in recipients {
-                let send_url = format!("{}/client/sendMessage/{}", base_url, session_id);
-                let payload = serde_json::json!({
-                    "chatId": chat_id,
-                    "contentType": "MessageMedia",
-                    "content": {
-                        "mimetype": attach.content_type,
-                        "data": base64_data,
-                        "filename": attach.filename
-                    }
-                });
 
-                let r = self
-                    .http_client
-                    .post(&send_url)
-                    .json(&payload)
-                    .send()
-                    .await
-                    .context("(send_via_whatsapp) Fallo al POST para adjunto")?;
+            // Determinar el tipo de media
+            let media_type = if attach.content_type.starts_with("image/") {
+                "image"
+            } else if attach.content_type.starts_with("video/") {
+                "video"
+            } else {
+                "document"
+            }
+            .to_string();
 
-                log::info!(
-                    "(send_via_whatsapp) -> Envío adjunto a '{}': status={}",
-                    chat_id,
-                    r.status()
+            for recipient in recipients {
+                let data = SendMessageData::media(
+                    recipient.clone(),
+                    message.clone(), // caption
+                    media_type.clone(),
+                    attach.content_type.clone(),
+                    base64_data.clone(),
+                    attach.filename.clone(),
                 );
 
-                if !r.status().is_success() {
-                    let e = r.text().await.unwrap_or_default();
-                    log::error!(
-                        "(send_via_whatsapp) -> Fallo al enviar adjunto a '{}': {}",
-                        chat_id,
-                        e
-                    );
-                    return Err(anyhow!("Fallo al enviar adjunto WhatsApp: {}", e));
-                }
+                self.whatsapp_provider
+                    .send_media(data)
+                    .await
+                    .context(format!(
+                        "Fallo al enviar adjunto '{}' a {}",
+                        attach.filename, recipient
+                    ))?;
             }
         }
 
